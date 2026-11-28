@@ -182,7 +182,16 @@ static int __init ti_32k_timer_init(struct device_node *np)
 		return -ENXIO;
 	}
 
-	if (!of_machine_is_compatible("ti,am43"))
+	/*
+	 * The counter is 32 bits at 32768 Hz: it wraps every 36.4 hours, and
+	 * timekeeping measures a suspend as the counter's delta modulo that,
+	 * so a longer suspend loses whole wraps (or nothing is injected when
+	 * the counter ends below its start). OMAP4 boards have the PMIC's RTC
+	 * as rtc0, which rtc_resume() uses when no suspend clocksource is
+	 * there: 1 s resolution, but no limit on the length of a suspend.
+	 */
+	if (!of_machine_is_compatible("ti,am43") &&
+	    !of_machine_is_compatible("ti,omap4"))
 		ti_32k_timer.cs.flags |= CLOCK_SOURCE_SUSPEND_NONSTOP;
 
 	ti_32k_timer.counter = ti_32k_timer.base;
