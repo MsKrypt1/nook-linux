@@ -41,6 +41,15 @@ static inline void map_dma_buffer(struct musb_request *request,
 	if (!is_dma_capable() || !musb_ep->dma)
 		return;
 
+	/*
+	 * A zero-length request has nothing to map, and its buffer may not
+	 * be mappable: f_fs passes kmalloc(0)'s ZERO_SIZE_PTR for a zero-length
+	 * write, and the ARM cache maintenance faults on it. Left unmapped,
+	 * txstate() sends the ZLP by PIO, as usb_gadget_map_request() would.
+	 */
+	if (!request->request.length)
+		return;
+
 	/* Check if DMA engine can handle this request.
 	 * DMA code must reject the USB request explicitly.
 	 * Default behaviour is to map the request.
