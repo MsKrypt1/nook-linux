@@ -199,8 +199,17 @@ static struct wlcore_conf wl12xx_conf = {
 		.fast_link_thold             = 10,
 	},
 	.conn = {
-		.wake_up_event               = CONF_WAKE_UP_EVENT_DTIM,
-		.listen_interval             = 1,
+		/*
+		 * Every third DTIM, as in suspend: each DTIM beacon the
+		 * firmware passes on wakes the host and holds the SDIO host,
+		 * and every frame of LAN broadcast with it. On the Nook HD+
+		 * (wl1271, an AP with DTIM 1) the screen-off idle draws
+		 * ~50 mW less, for up to ~300 ms more latency on the first
+		 * frame to an idle station; traffic keeps it awake (dynamic
+		 * PS).
+		 */
+		.wake_up_event               = CONF_WAKE_UP_EVENT_N_DTIM,
+		.listen_interval             = 3,
 		.suspend_wake_up_event       = CONF_WAKE_UP_EVENT_N_DTIM,
 		.suspend_listen_interval     = 3,
 		.bcn_filt_mode               = CONF_BCN_FILT_MODE_ENABLED,
