@@ -1439,8 +1439,21 @@ static inline void __stop_tx(struct uart_8250_port *p)
 static void serial8250_stop_tx(struct uart_port *port)
 {
 	struct uart_8250_port *up = up_to_u8250p(port);
+	int ret = 0;
 
-	guard(serial8250_rpm)(up);
+	/*
+	 * Callers hold the port lock (uart_stop(), uart_suspend_port()),
+	 * where a runtime resume can't sleep. A port that is not active has
+	 * no transmission to stop: one in progress holds a runtime PM
+	 * reference from serial8250_rpm_get_tx() until __stop_tx().
+	 */
+	if (up->capabilities & UART_CAP_RPM) {
+		ret = pm_runtime_get_if_active(port->dev);
+		/* ret < 0: runtime PM disabled, e.g. in system suspend */
+		if (ret == 0 || (ret < 0 && !pm_runtime_active(port->dev)))
+			return;
+	}
+
 	__stop_tx(up);
 
 	/*
@@ -1450,6 +1463,9 @@ static void serial8250_stop_tx(struct uart_port *port)
 		up->acr |= UART_ACR_TXDIS;
 		serial_icr_write(up, UART_ACR, up->acr);
 	}
+
+	if (ret > 0)
+		serial8250_rpm_put(up);
 }
 
 static inline void __start_tx(struct uart_port *port)
