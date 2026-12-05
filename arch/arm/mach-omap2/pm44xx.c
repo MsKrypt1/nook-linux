@@ -29,6 +29,7 @@
 #include "prcm44xx.h"
 #include "iomap.h"
 #include "control.h"
+#include "vc.h"
 
 u16 pm44xx_errata;
 
@@ -85,7 +86,9 @@ static int omap4_pm_suspend(void)
 	 * domain CSWR is not supported by hardware.
 	 * More details can be found in OMAP4430 TRM section 4.3.4.2.
 	 */
+	omap4_vc_suspend_signaling(true);
 	omap4_enter_lowpower(cpu_id, cpu_suspend_state, false);
+	omap4_vc_suspend_signaling(false);
 
 	/* Restore next powerdomain state */
 	list_for_each_entry(pwrst, &pwrst_list, node) {

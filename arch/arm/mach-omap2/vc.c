@@ -553,21 +553,32 @@ static void omap4_set_timings(struct voltagedomain *voltdm, bool off_mode)
 	u32 ramp;
 	int offset;
 	u32 tstart, tshut;
+	u32 on = voltdm->vc_param->on;
+
+	/*
+	 * The VC's ON command follows DVFS (omap_vc_pre_scale), so a domain
+	 * can leave retention or off for the VP's highest voltage rather than
+	 * the boot one: time the ramp-up for that. On the OMAP4470 vdd_mpu
+	 * comes back from 0.83 V to up to 1.387 V (OPPNTSB), 62 us at the
+	 * TWL6032's slew rate, where the boot voltage gave 41.7 us.
+	 */
+	if (voltdm->vp_param && voltdm->vp_param->vddmax > on)
+		on = voltdm->vp_param->vddmax;
 
 	if (off_mode) {
-		ramp = omap4_calc_volt_ramp(voltdm,
-			voltdm->vc_param->on - voltdm->vc_param->off);
+		ramp = omap4_calc_volt_ramp(voltdm, on - voltdm->vc_param->off);
 		offset = voltdm->vfsm->voltsetup_off_reg;
 	} else {
-		ramp = omap4_calc_volt_ramp(voltdm,
-			voltdm->vc_param->on - voltdm->vc_param->ret);
+		ramp = omap4_calc_volt_ramp(voltdm, on - voltdm->vc_param->ret);
 		offset = voltdm->vfsm->voltsetup_reg;
 	}
 
 	if (!ramp)
 		return;
 
-	val = voltdm->read(offset);
+	/* prescaler and count of the ramp-up and of the ramp-down */
+	val = voltdm->read(offset) & ~(0x033f << OMAP4430_RAMP_DOWN_COUNT_SHIFT |
+				       0x033f << OMAP4430_RAMP_UP_COUNT_SHIFT);
 
 	val |= ramp << OMAP4430_RAMP_DOWN_COUNT_SHIFT;
 
@@ -592,6 +603,45 @@ static void __init omap4_vc_init_pmic_signaling(struct voltagedomain *voltdm)
 
 	vc.vd = voltdm;
 	voltdm->write(OMAP4_VDD_DEFAULT_VAL, OMAP4_PRM_VOLTCTRL_OFFSET);
+}
+
+/* PRM_CLKREQCTRL: release sys_clkreq once every voltage domain is in RET or OFF */
+#define OMAP4_CLKREQ_COND_RET_OFF	0x2
+
+/**
+ * omap4_vc_suspend_signaling - retention voltages and sys_clkreq for suspend
+ * @enter: true before the suspend's low-power entry, false after the wake-up
+ *
+ * Idle keeps the VC's retention commands off (OMAP4_VDD_DEFAULT_VAL sets
+ * VDD_*_I2C_DISABLE, so the rails stay at their ON voltage in retention)
+ * and sys_clkreq asserted (PRM_CLKREQCTRL 0). In suspend, where the voltage
+ * domains stay in retention for hours, the VC sends the retention voltage
+ * on all three rails and the PRCM releases sys_clkreq once no function
+ * needs the system clock, as the OMAP4470 vendor kernel did; the oscillator
+ * restart takes SCRM_CLKSETUPTIME (its maximum here, ~125 ms) at the
+ * wake-up. On the Nook HD+ suspend draws 9 mA with both, 14 mA without
+ * (the bq27520's StandbyCurrent over 150-s suspends). Only on the OMAP4470,
+ * the one SoC this was measured on; the values from before are restored.
+ */
+void omap4_vc_suspend_signaling(bool enter)
+{
+	static u32 voltctrl, clkreqctrl;
+	struct voltagedomain *vd = vc.vd;
+
+	if (!vd || !soc_is_omap447x())
+		return;
+
+	if (enter) {
+		voltctrl = vd->read(OMAP4_PRM_VOLTCTRL_OFFSET);
+		clkreqctrl = vd->read(OMAP4_PRM_CLKREQCTRL_OFFSET);
+		vd->write(voltctrl & ~OMAP4430_VDD_I2C_DISABLE_MASK,
+			  OMAP4_PRM_VOLTCTRL_OFFSET);
+		vd->write(OMAP4_CLKREQ_COND_RET_OFF,
+			  OMAP4_PRM_CLKREQCTRL_OFFSET);
+	} else {
+		vd->write(clkreqctrl, OMAP4_PRM_CLKREQCTRL_OFFSET);
+		vd->write(voltctrl, OMAP4_PRM_VOLTCTRL_OFFSET);
+	}
 }
 
 /* OMAP4 specific voltage init functions */
