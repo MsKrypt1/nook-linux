@@ -140,9 +140,18 @@ static int __init pwrdms_setup(struct powerdomain *pwrdm, void *unused)
 		return 0;
 	}
 
-	if (!strncmp(pwrdm->name, "core", 4) ||
-	    !strncmp(pwrdm->name, "l4per", 5))
+	/*
+	 * In OSWR, L4PER's GPIO2-6 lose their asynchronous edge detection
+	 * (only INACTIVE and CSWR keep a module's asynchronous wake-up), so
+	 * an edge interrupt on them that comes while L4PER sits in idle
+	 * retention is lost. On the OMAP4470 L4PER idles in CSWR; suspend
+	 * still takes it to OSWR, where the pads' I/O wake-ups take over.
+	 */
+	if (!strncmp(pwrdm->name, "core", 4))
 		pwrdm_set_logic_retst(pwrdm, PWRDM_POWER_OFF);
+	else if (!strncmp(pwrdm->name, "l4per", 5))
+		pwrdm_set_logic_retst(pwrdm, soc_is_omap447x() ?
+				      PWRDM_POWER_RET : PWRDM_POWER_OFF);
 
 	pwrst = kmalloc_obj(struct power_state, GFP_ATOMIC);
 	if (!pwrst)
