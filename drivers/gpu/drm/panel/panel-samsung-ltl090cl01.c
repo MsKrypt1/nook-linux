@@ -232,39 +232,53 @@ static int ltl090cl01_unprepare(struct drm_panel *panel)
  * The datasheet gives only the line length (1984 clocks typical) and DE-only
  * timing. The porches are the vendor's DSI ones: no horizontal back porch
  * (HFP 24 byte clocks), VSA 1, VBP 9, VFP 10.
+ *
+ * The second mode is the same frame at half the pixel clock, 29.02 Hz (DSI
+ * PLL M = 174, 334.08 Mbps a lane): it halves the scanout's memory traffic
+ * and the DSI link's, ~190 mW less while a page is read. The datasheet gives
+ * 60 Hz only; the panel shows it right, with no flicker seen. Not preferred:
+ * user space selects it.
  */
-static const struct drm_display_mode ltl090cl01_mode = {
-	.clock = 148480,
-	.hdisplay = 1920,
-	.hsync_start = 1920 + 43,
-	.hsync_end = 1920 + 43 + 5,
-	.htotal = 1920 + 43 + 5 + 0,
-	.vdisplay = 1280,
-	.vsync_start = 1280 + 10,
-	.vsync_end = 1280 + 10 + 1,
-	.vtotal = 1280 + 10 + 1 + 9,
-	.width_mm = 190,
-	.height_mm = 127,
-	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+#define LTL090CL01_MODE(khz, flags) {			\
+	.clock = (khz),					\
+	.hdisplay = 1920,				\
+	.hsync_start = 1920 + 43,			\
+	.hsync_end = 1920 + 43 + 5,			\
+	.htotal = 1920 + 43 + 5 + 0,			\
+	.vdisplay = 1280,				\
+	.vsync_start = 1280 + 10,			\
+	.vsync_end = 1280 + 10 + 1,			\
+	.vtotal = 1280 + 10 + 1 + 9,			\
+	.width_mm = 190,				\
+	.height_mm = 127,				\
+	.type = DRM_MODE_TYPE_DRIVER | (flags),		\
+}
+
+static const struct drm_display_mode ltl090cl01_modes[] = {
+	LTL090CL01_MODE(148480, DRM_MODE_TYPE_PREFERRED),
+	LTL090CL01_MODE(74240, 0),
 };
 
 static int ltl090cl01_get_modes(struct drm_panel *panel,
 				struct drm_connector *connector)
 {
 	struct drm_display_mode *mode;
+	int i;
 
-	mode = drm_mode_duplicate(connector->dev, &ltl090cl01_mode);
-	if (!mode)
-		return -ENOMEM;
+	for (i = 0; i < ARRAY_SIZE(ltl090cl01_modes); i++) {
+		mode = drm_mode_duplicate(connector->dev, &ltl090cl01_modes[i]);
+		if (!mode)
+			return -ENOMEM;
 
-	drm_mode_set_name(mode);
-	drm_mode_probed_add(connector, mode);
+		drm_mode_set_name(mode);
+		drm_mode_probed_add(connector, mode);
+	}
 
-	connector->display_info.width_mm = mode->width_mm;
-	connector->display_info.height_mm = mode->height_mm;
+	connector->display_info.width_mm = ltl090cl01_modes[0].width_mm;
+	connector->display_info.height_mm = ltl090cl01_modes[0].height_mm;
 	connector->display_info.bpc = 6;
 
-	return 1;
+	return i;
 }
 
 static enum drm_panel_orientation ltl090cl01_get_orientation(struct drm_panel *panel)
