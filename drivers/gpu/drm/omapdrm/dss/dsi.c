@@ -68,14 +68,26 @@ module_param(dsi_perf, bool, 0644);
 #endif
 
 /*
- * Video event mode: TXBYTECLKHS cycles between the end of the DSI HSS + HBP
- * and DISPC's first pixel of the line, both counted from the end of HSYNC.
- * Measured on an OMAP4470 with 4 data lanes, RGB666 packed and an 83.52 MHz
- * byte clock (0.5625 byte clocks per pixel): the image is right with DISPC
- * HBP 39 and DSI HSS + HBP 1, and with DISPC HBP 46 and DSI HSS + HBP 5, both
- * 20.9; DISPC HBP 39 with DSI HSS + HBP 22 shifts it by 84 bytes.
+ * Video event mode: the delay between the end of the DSI HSS + HBP and
+ * DISPC's first pixel of the line, both counted from the end of HSYNC, as DSI
+ * functional clocks plus TXBYTECLKHS cycles. With DISPC's first pixel too
+ * early or too late the DSI packs the line from the wrong bytes: the image is
+ * shifted and, in RGB666 packed, its colours rotated.
+ *
+ * Measured on an OMAP4470 with 4 data lanes, RGB666 packed and a 167.04 MHz
+ * DSI functional clock, stepping DISPC's HBP (0.5625 byte clocks a pixel), in
+ * byte clocks after the DSI HSS + HBP:
+ *   83.52 MHz byte clock (58 Hz): right from 19.8 (19.25 wrong) to at least
+ *   24.9, the most the panel's blanking allows;
+ *   41.76 MHz byte clock (29 Hz): right from 10.8 (10.25 wrong) to 17.6
+ *   (18.1 wrong).
+ * The lower edge is ~36 functional clocks + 1.5 byte clocks; aim 3.5 byte
+ * clocks above it, the middle of the 29 Hz window (DISPC HBP 43 at 58 Hz, 27
+ * at 29 Hz). A fixed count of byte clocks fits one clock setup only: the 21
+ * once used here put 29 Hz past its window.
  */
-#define DSI_VM_VP_DELAY	21
+#define DSI_VM_VP_DELAY_FCK	36
+#define DSI_VM_VP_DELAY_BYTECLK	5
 
 /* Note: for some reason video mode seems to work only if VC_VIDEO is 0 */
 #define VC_VIDEO	0
@@ -3962,13 +3974,21 @@ static bool dsi_vm_calc_blanking(struct dsi_clk_calc_ctx *ctx)
 		 * pixels from the video port as they come: DISPC's active
 		 * area must line up with the DSI payload, not with the
 		 * panel's porches. DISPC VBP covers the DSI VSA + VBP, and
-		 * DISPC HBP the DSI HSS + HBP plus DSI_VM_VP_DELAY. With any
-		 * other alignment the image is shifted and, in RGB666 packed,
-		 * its colors are rotated.
+		 * DISPC HBP the DSI HSS + HBP plus the DSI_VM_VP_DELAY_*
+		 * delay. With any other alignment the image is shifted and,
+		 * in RGB666 packed, its colors are rotated.
 		 */
-		hbp = DIV_ROUND_CLOSEST_ULL((u64)(dsi_vm->hss + dsi_vm->hbp +
-					     DSI_VM_VP_DELAY) * dispc_pck,
-					    byteclk);
+		unsigned long clkdco = ctx->dsi_cinfo.clkdco;
+		/* the functional clock dsi_pll_calc_dsi_fck() will set */
+		unsigned long fck = clkdco /
+			DIV_ROUND_UP(clkdco, dsi->data->max_fck_freq);
+		/* DISPC HBP = delay (in byte clocks) x dispc_pck / byteclk */
+		u64 num = ((u64)(dsi_vm->hss + dsi_vm->hbp +
+				 DSI_VM_VP_DELAY_BYTECLK) * fck +
+			   (u64)DSI_VM_VP_DELAY_FCK * byteclk) * dispc_pck;
+		u64 den = (u64)byteclk * fck;
+
+		hbp = div64_u64(num + den / 2, den);
 		hfp = dispc_hbl - hsa - hbp;
 		if (hfp < 1)
 			return false;
