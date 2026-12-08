@@ -211,6 +211,7 @@ enum mgr_reg_fields {
 	DISPC_MGR_FLD_TCKSELECTION,
 	DISPC_MGR_FLD_CPR,
 	DISPC_MGR_FLD_FIFOHANDCHECK,
+	DISPC_MGR_FLD_STDITHER,
 	/* used to maintain a count of the above fields */
 	DISPC_MGR_FLD_NUM,
 };
@@ -268,6 +269,7 @@ static const struct {
 			[DISPC_MGR_FLD_TCKSELECTION]	= { DISPC_CONFIG,  11, 11 },
 			[DISPC_MGR_FLD_CPR]		= { DISPC_CONFIG,  15, 15 },
 			[DISPC_MGR_FLD_FIFOHANDCHECK]	= { DISPC_CONFIG,  16, 16 },
+			[DISPC_MGR_FLD_STDITHER]	= { DISPC_CONTROL,  7,  7 },
 		},
 	},
 	[OMAP_DSS_CHANNEL_DIGIT] = {
@@ -314,6 +316,7 @@ static const struct {
 			[DISPC_MGR_FLD_TCKSELECTION]	= { DISPC_CONFIG2,  11, 11 },
 			[DISPC_MGR_FLD_CPR]		= { DISPC_CONFIG2,  15, 15 },
 			[DISPC_MGR_FLD_FIFOHANDCHECK]	= { DISPC_CONFIG2,  16, 16 },
+			[DISPC_MGR_FLD_STDITHER]	= { DISPC_CONTROL2,  7,  7 },
 		},
 	},
 	[OMAP_DSS_CHANNEL_LCD3] = {
@@ -337,6 +340,7 @@ static const struct {
 			[DISPC_MGR_FLD_TCKSELECTION]	= { DISPC_CONFIG3,  11, 11 },
 			[DISPC_MGR_FLD_CPR]		= { DISPC_CONFIG3,  15, 15 },
 			[DISPC_MGR_FLD_FIFOHANDCHECK]	= { DISPC_CONFIG3,  16, 16 },
+			[DISPC_MGR_FLD_STDITHER]	= { DISPC_CONTROL3,  7,  7 },
 		},
 	},
 };
@@ -2956,6 +2960,16 @@ void dispc_mgr_set_lcd_config(struct dispc_device *dispc,
 	dispc_mgr_set_clock_div(dispc, channel, &config->clock_info);
 
 	dispc_mgr_set_tft_data_lines(dispc, channel, config->video_port_width);
+
+	/*
+	 * With a data bus narrower than the pixels, DISPC outputs only the
+	 * components' MSBs, so gradients show the bus's few levels as bands
+	 * (64 per component on an RGB666 panel). Spatial dithering
+	 * (one frame, no temporal pattern) hides them, as the vendor kernels
+	 * did with their panels' "dither" setting.
+	 */
+	mgr_fld_write(dispc, channel, DISPC_MGR_FLD_STDITHER,
+		      config->video_port_width < 24);
 
 	dispc_lcd_enable_signal_polarity(dispc, config->lcden_sig_polarity);
 
